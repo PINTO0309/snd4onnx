@@ -95,9 +95,17 @@ def remove(
                 f'The specified file (.onnx) does not exist. or not an onnx file. File: {input_onnx_file_path}'
             )
             sys.exit(1)
-        graph = gs.import_onnx(onnx.load(input_onnx_file_path))
-    else:
-        graph = gs.import_onnx(onnx_graph)
+        onnx_graph = onnx.load(input_onnx_file_path)
+
+    # domain, ir_version
+    domain: str = onnx_graph.domain
+    ir_version: int = onnx_graph.ir_version
+    meta_data = {'domain': domain, 'ir_version': ir_version}
+    metadata_props = None
+    if hasattr(onnx_graph, 'metadata_props'):
+        metadata_props = onnx_graph.metadata_props
+
+    graph = gs.import_onnx(onnx_graph)
 
     remove_nodes = [node for node in graph.nodes if node.name in remove_node_names]
 
@@ -364,14 +372,21 @@ def remove(
 
     new_model = None
     try:
-        new_model = onnx.shape_inference.infer_shapes(gs.export_onnx(graph))
+        exported_onnx_graph = gs.export_onnx(graph, do_type_check=False, **meta_data)
+        if metadata_props is not None:
+            exported_onnx_graph.metadata_props.extend(metadata_props)
+        new_model = onnx.shape_inference.infer_shapes(exported_onnx_graph)
     except:
-        new_model = gs.export_onnx(graph)
-        print(
-            f'{Color.YELLOW}WARNING:{Color.RESET} '+
-            'The input shape of the next OP does not match the output shape. '+
-            'Be sure to open the .onnx file to verify the certainty of the geometry.'
-        )
+        exported_onnx_graph = gs.export_onnx(graph, do_type_check=False, **meta_data)
+        if metadata_props is not None:
+            exported_onnx_graph.metadata_props.extend(metadata_props)
+        new_model = exported_onnx_graph
+        if not non_verbose:
+            print(
+                f'{Color.YELLOW}WARNING:{Color.RESET} '+
+                'The input shape of the next OP does not match the output shape. '+
+                'Be sure to open the .onnx file to verify the certainty of the geometry.'
+            )
 
     # Save
     if output_onnx_file_path:
